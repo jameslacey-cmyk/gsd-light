@@ -53,28 +53,46 @@ On a passing verification and user confirmation:
 
 ## Delegation
 
-None. gsd-ship has no `Agent` grant.
+None. gsd-ship does not delegate.
 
-## Confirmation gate (settings-layer enforced, not instruction-only)
+## Confirmation gate (enforced for push and PR by settings `ask` rules)
 
 `git push`, PR creation, and any other irreversible finalization must stop and
-confirm with the user before running. This does not rely on this instruction
-alone: these actions are gated by `ask`/`deny` rules at the `settings.json`
-layer (see `docs/PROPOSED-SETTINGS.md`), where `deny` outranks `ask` outranks
-`allow`.
+confirm with the user before running. For push and PR creation this is
+enforced once the `ask` rules in `docs/PROPOSED-SETTINGS.md` (in the gsd-light
+repo) are in `~/.claude/settings.json`: they cover `git push` (and its force
+variants) and `gh pr create`. `deny` outranks `ask` outranks `allow`, so this
+skill's own `Bash(git push:*)` and `Bash(gh pr create:*)` do not lift them.
+Measured 2026-12-18 for `git push`: refused in default, acceptEdits and auto
+mode, and with `--allowedTools Bash`, while a skill carrying this exact line was
+active, and the remote received nothing. `gh pr create` was not measured; its
+rule has the same shape. Any other irreversible step no rule covers rests on
+this instruction alone.
 
-## Tool grants (scoped; rationale per grant)
+## Tool grants (what the allowed-tools line does)
 
-- `Read(.planning/**)`: reads STATE, ROADMAP, and the verification report. It
-  does not read source.
-- `Write(.planning/STATE.md)`: the only file it writes — the STATE advance. It
-  cannot write ROADMAP or any other planning file.
-- `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git tag:*)`: commit/tag the
-  finalized STATE locally (non-destructive).
-- `Bash(git push:*)`, `Bash(gh pr create:*)`: publish the phase. These are
-  irreversible and are confirmation-gated by the `ask` rules at the settings
-  layer. Never a bare `Bash`. `reset --hard`, `branch -D`, and `rm` are not
-  granted.
+Measured 2026-12-18 on Claude Code 2.1.172 and 2.1.352. The line only
+pre-approves: a matching call runs without a prompt. It never restricts: a call
+outside it runs wherever the session's permission mode allows it, and is refused
+only where the session would refuse it anyway. On 2.1.172 a skill gets even the
+pre-approval only when the user types its slash command; when Claude invokes it,
+nothing is pre-approved. On 2.1.352 (the desktop app) both work.
+
+- `Read(.planning/**)`: reads STATE, ROADMAP, and the verification report.
+  Reads inside the project need no approval anyway, and it does not stop a
+  source read: that ship reads no source is an instruction.
+- `Write(.planning/STATE.md)`: does nothing. Claude Code checks writes against
+  `Edit(...)` rules and never matches a `Write(path)` rule. So the STATE advance
+  still prompts in default mode, and nothing stops a write to ROADMAP or any
+  other file. That STATE is the only file ship writes is an instruction.
+- `Bash(git add:*)`, `Bash(git commit:*)`, `Bash(git tag:*)`: pre-approve
+  committing and tagging the finalized STATE locally (measured for `git add`
+  and `git commit`, which ran without a prompt in default and acceptEdits mode).
+- `Bash(git push:*)`, `Bash(gh pr create:*)`: in practice pre-approve nothing,
+  because the `ask` rules above outrank them; push and PR creation still prompt.
+- The line does not limit Bash to these prefixes: any other command runs
+  wherever the session allows it. `reset --hard`, `branch -D` and `rm` prompt
+  because `ask` rules cover them, not because they are missing here.
 
 ## Constraints
 

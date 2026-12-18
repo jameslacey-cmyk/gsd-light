@@ -220,19 +220,30 @@ Guardrails are declarative permission rules in `settings.json` wherever
 possible, because rules are deterministic and cannot be reasoned away by the
 model. Precedence is `deny` over `ask` over `allow`.
 
-- Least privilege via scoped `allow` rules. Each skill and subagent is granted
-  only the tools it needs, scoped as narrowly as possible. `gsd-planner` is
-  granted `Write(.planning/**)` and no broader write access; `gsd-verifier` is
-  granted no `Write` at all — it returns its result for the command to persist,
-  so the thing that judges the work cannot alter it.
+- Least privilege is declared, and for skills it is not enforced. Each skill
+  lists the tools it is meant to use in its `allowed-tools` line. Measured
+  2026-12-18 on Claude Code 2.1.172 and 2.1.352, that line only pre-approves (a
+  matching call runs without a prompt) and never restricts (a call outside it
+  runs wherever the session's permission mode allows it, and is refused only
+  where the session would refuse it anyway). `Write(path)` entries pre-approve
+  nothing, because Claude Code checks file writes against `Edit(path)` rules.
+  On 2.1.172 a skill that Claude invokes itself, rather than the user typing
+  its slash command, gets no pre-approval at all. So a skill's tool limits are
+  instructions to the model; the `deny` and `ask` rules below are what bind it.
+  `gsd-planner` is granted `Write(.planning/**)` and no broader write access;
+  `gsd-verifier` is granted no `Write` at all — it returns its result for the
+  command to persist, so the thing that judges the work cannot alter it.
 
-- Subagent dispatch is scoped per skill. Subagents are invoked via the `Agent`
-  tool (renamed from `Task` in Claude Code v2.1.63). A skill restricts which
-  subagents it may spawn with `Agent(agent_type)` in its `allowed-tools`, never a
-  bare `Agent`. The three delegating skills are scoped accordingly:
-  gsd-new-project to `Agent(gsd-researcher)`; gsd-plan-phase to
-  `Agent(gsd-researcher), Agent(gsd-planner)`; gsd-verify-work to
-  `Agent(gsd-verifier)`. gsd-discuss-phase is granted no dispatch.
+- Subagent dispatch is declared per skill, not enforced. Subagents are invoked
+  via the `Agent` tool (renamed from `Task` in Claude Code v2.1.63). Each
+  delegating skill names the subagents it is meant to spawn with
+  `Agent(agent_type)` in its `allowed-tools`, never a bare `Agent`:
+  gsd-new-project `Agent(gsd-researcher)`; gsd-plan-phase
+  `Agent(gsd-researcher), Agent(gsd-planner)`; gsd-verify-work
+  `Agent(gsd-verifier)`. gsd-discuss-phase names none. These entries change
+  nothing: an Agent call needs no approval, so a skill can spawn any subagent in
+  any permission mode (measured 2026-12-18 on 2.1.172 and 2.1.352). Which
+  subagent a skill delegates to is an instruction in its body.
 
 - Credential protection via `deny` rules. Reads of sensitive credential paths
   are denied (for example `Read(**/.env)`, and the equivalents for `.sfdx`,

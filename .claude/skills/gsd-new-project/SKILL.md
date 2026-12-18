@@ -73,5 +73,12 @@ significant bootstrap decisions (with date and rationale) to `decision_log`.
 
 - All paths relative to the project root, under `.planning/`. No absolute or
   home-directory paths.
-- Tools: Read and Write are scoped to `.planning/**`; Agent restricted to
-  gsd-researcher only. No Bash.
+- Tools: Read and Write only on `.planning/` files, Agent only for
+  gsd-researcher, and no Bash. These are instructions, not enforced limits.
+  Measured 2026-12-18 on Claude Code 2.1.172 and 2.1.352: `allowed-tools` only
+  pre-approves and never restricts, so a write outside `.planning/`, a Bash
+  command or another agent runs wherever the session's permission mode allows
+  it. Even the pre-approval is empty here: Claude Code checks writes against
+  `Edit(...)` rules and never matches `Write(.planning/**)`, reads inside the
+  project and Agent calls need no approval anyway, so `.planning/` writes still
+  prompt in default mode.

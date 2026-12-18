@@ -4,8 +4,9 @@ description: >-
   Build the current phase against its plan (PLAN-NN.md), writing source code and
   updating STATE. Run after the phase has been planned, or when a phase has
   looped back from a failed verification (needs_rework) to address the diagnosed
-  failures. This is the only skill that writes source, so its grants are broader
-  than the planning skills — but still scoped, never bare. It does not delegate.
+  failures. This is the only skill meant to write source. Its allowed-tools line
+  pre-approves source edits and build/test commands; it does not stop any other
+  call. It does not delegate.
 allowed-tools: Read, Write(src/**), Edit(src/**), Write(.planning/STATE.md), Bash(npm install:*), Bash(npm ci:*), Bash(npm run build:*), Bash(npm test:*), Bash(npm run test:*), Bash(pnpm install:*), Bash(pnpm build:*), Bash(pnpm test:*), Bash(yarn install:*), Bash(yarn build:*), Bash(yarn test:*), Bash(pytest:*), Bash(python -m pytest:*), Bash(go build:*), Bash(go test:*), Bash(go run:*), Bash(cargo build:*), Bash(cargo test:*), Bash(cargo run:*), Bash(dotnet build:*), Bash(dotnet test:*), Bash(make:*)
 ---
 
@@ -60,37 +61,59 @@ over-building here.
 ## Delegation
 
 None. Execution is serial in this version (see the architecture's command
-loop); this skill builds the phase itself and has no `Agent` grant.
+loop); this skill builds the phase itself and does not delegate.
 
-## Confirmation gate (settings-layer enforced, not instruction-only)
+## Confirmation gate (partly enforced by settings `ask` rules)
 
 Before any irreversible action — file or directory deletion, destructive git
 (`reset --hard`, `branch -D`, force operations), or anything that loses work —
-stop and confirm with the user. This gate does not rely on this instruction
-alone: such commands are not in this skill's Bash allowlist, and they are
-additionally gated by `ask`/`deny` rules at the `settings.json` layer (see
-`docs/PROPOSED-SETTINGS.md`), where `deny` outranks `ask` outranks `allow`.
+stop and confirm with the user. Part of this gate is enforced once the `ask`
+rules in `docs/PROPOSED-SETTINGS.md` (in the gsd-light repo) are in
+`~/.claude/settings.json`: they cover `rm`, `git push` and its force variants,
+`git reset --hard` and `git branch -D`. `deny` outranks `ask` outranks `allow`,
+so no allow rule lifts them, this skill's own line included. Measured
+2026-12-18 for `git push`: it was refused in default, acceptEdits and auto mode,
+and with `--allowedTools Bash`, while a skill granting `Bash(git push:*)` was
+active. The optional hook in the gsd-light repo's `hooks/` folder, once
+registered, also asks before other deletion spellings and `git clean -f`.
+Anything neither covers, such as `git checkout -- <file>`, `git restore` or a
+script that deletes files, rests on this instruction alone: leaving a command
+out of `allowed-tools` does not block it.
 
-## Tool grants (scoped; rationale per grant)
+## Tool grants (what the allowed-tools line does)
 
-- `Read` (project-wide): needed to read existing source it will modify, plus the
-  planning files. Credential paths are denied at the settings layer
-  (`Read(**/.env)`, etc.).
-- `Write(src/**)` and `Edit(src/**)`: write new source and modify existing
-  source. **Source layout is project-specific** — `src/**` is the default; a
-  target project MUST adjust these to its real source roots (for example
-  `lib/**`, `app/**`, `packages/**`, `tests/**`). Never broaden to bare `Write`
-  or `Write(**)`, and never add `.planning/**` here.
-- `Write(.planning/STATE.md)`: the only `.planning/` file this skill may write.
-  It deliberately cannot write `PLAN-NN.md`, `CONTEXT.md`, or any other planning
-  file owned by other commands.
-- `Bash(... :*)` test/build/run prefixes: scoped to dependency install
-  (`npm install`, `npm ci`, `pnpm/yarn install`), build/compile (`npm/pnpm/yarn
-  run build`, `go build`, `cargo build`, `dotnet build`, `make`), and run/test
-  during development (`*/test`, `pytest`, `go test`/`go run`, `cargo
-  test`/`cargo run`, `dotnet test`/`dotnet run`). Prune this list to the stack
-  the target project actually uses. Never a bare `Bash`. `rm`, destructive git,
-  and `git push` are deliberately not granted.
+Measured 2026-12-18 on Claude Code 2.1.172 and 2.1.352. The line only
+pre-approves: a matching call runs without a prompt. It never restricts: a call
+outside it runs wherever the session's permission mode allows it, and is refused
+only where the session would refuse it anyway. On 2.1.172 even the pre-approval
+applies only when the user types `/gsd-execute-phase`; when Claude invokes the
+skill itself, nothing is pre-approved. On 2.1.352 (the desktop app) both work.
+
+- `Read`: pre-approves reads anywhere, needed to read existing source and the
+  planning files. Credential paths stay denied by the `deny` rules in
+  `docs/PROPOSED-SETTINGS.md` (`Read(**/.env)`, etc.), once they are in
+  `~/.claude/settings.json`; `deny` outranks any allow.
+- `Edit(src/**)`: pre-approves both Edit and Write under `src/`, because Claude
+  Code checks every file-writing tool against `Edit` rules. **Source layout is
+  project-specific**: `src/**` is the default, and a target project should
+  change it to its real source roots (for example `lib/**`, `app/**`,
+  `packages/**`, `tests/**`). Do not broaden it to a bare `Edit` or `Edit(**)`,
+  or add `.planning/**`: that pre-approves writes there without a prompt.
+- `Write(src/**)` and `Write(.planning/STATE.md)`: these do nothing. Claude Code
+  accepts a `Write(path)` rule but never matches a call against it. So the STATE
+  write still prompts in default mode, and nothing stops this skill writing
+  `PLAN-NN.md`, `CONTEXT.md` or a file outside the source roots. That STATE is
+  the only planning file it writes is an instruction.
+- `Bash(... :*)` prefixes for dependency install (`npm install`, `npm ci`,
+  `pnpm/yarn install`), build (`npm run build`, `go build`, `cargo build`,
+  `dotnet build`, `make`) and run/test (`npm test`, `pytest`, `go test`/`go
+  run`, `cargo test`/`cargo run`, `dotnet test`): pre-approve those commands
+  (measured for `npm test`, which ran without a prompt in default and
+  acceptEdits mode). A command that chains something after the prefix, such as
+  `npm test && node -e ...`, is not pre-approved. They do not limit Bash to
+  these prefixes: any other command runs wherever the session allows it. Prune
+  the list to the stack the target project actually uses. `rm`, destructive git
+  and `git push` are left out so they stay behind the `ask` rules above.
 
 ## Constraints
 

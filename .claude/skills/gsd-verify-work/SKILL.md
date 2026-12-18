@@ -4,24 +4,24 @@ description: >-
   Check the built work for the current phase against its requirements, then
   write the verification report and update STATE. It delegates the actual
   judging to the gsd-verifier subagent (which reads the source and runs the
-  tests in isolation and cannot modify anything), then persists the result. On a
-  failed verification it sets phase_status to needs_rework so the loop returns to
-  execution.
+  tests in isolated context; it has no Write or Edit tool), then persists the
+  result. On a failed verification it sets phase_status to needs_rework so the
+  loop returns to execution.
 allowed-tools: Read(.planning/**), Write(.planning/**), Agent(gsd-verifier)
 ---
 
 # gsd-verify-work
 
 Single responsibility: check built work against the phase's requirements and
-record the outcome. Nothing else. This skill never modifies source.
+record the outcome. Nothing else. Do not modify source here.
 
 ## Reads / writes (per the architecture command table)
 
 - Reads: `.planning/REQUIREMENTS.md`, the phase plan (`.planning/PLAN-NN.md`,
   where `NN` is the zero-padded `current_phase` from STATE), the built source
   code under test, and `.planning/STATE.md`. The built source is read by
-  gsd-verifier on this command's behalf (see Delegation); this skill's own
-  reads are confined to `.planning/`.
+  gsd-verifier on this command's behalf (see Delegation); this skill reads
+  only `.planning/` files itself.
 - Writes: a verification report (`.planning/VERIFICATION-NN.md`, same
   zero-padded `NN`) and `.planning/STATE.md`.
 
@@ -33,8 +33,12 @@ record the outcome. Nothing else. This skill never modifies source.
   diagnosed failures.
 - Do **not** inspect source or run tests yourself, and do **not** fix any
   failure here. The separation is deliberate: the component that judges the work
-  must not be able to alter it, and neither must this skill. Fixes happen in
-  gsd-execute-phase.
+  must not alter it, and neither must this skill. For gsd-verifier that is
+  only partly enforced: it has no Write or Edit tool, but the test-runner
+  `Bash(...)` patterns in its `tools:` line do not limit which commands it runs,
+  so a Bash command that changes files runs wherever the session's permission
+  mode allows it. For this skill it is an instruction only.
+  Fixes happen in gsd-execute-phase.
 
 Act directly only for: reading the planning files, writing the verification
 report from the verifier's returned result, and updating STATE.
@@ -70,5 +74,12 @@ report from the verifier's returned result, and updating STATE.
 ## Constraints
 
 - All paths relative, under `.planning/`. No absolute or home-directory paths.
-- Tools: Read and Write scoped to `.planning/**`; Agent restricted to
-  gsd-verifier only. No Bash — test execution belongs to gsd-verifier, not here.
+- Tools: Read and Write only on `.planning/` files, Agent only for
+  gsd-verifier, and no Bash — test execution belongs to gsd-verifier, not here.
+  These are instructions, not enforced limits. Measured 2026-12-18 on Claude
+  Code 2.1.172 and 2.1.352: `allowed-tools` only pre-approves and never
+  restricts, so a Bash command, a source edit or another agent runs wherever the
+  session's permission mode allows it. Even the pre-approval is empty here:
+  Claude Code checks writes against `Edit(...)` rules and never matches
+  `Write(.planning/**)`, reads inside the project and Agent calls need no
+  approval anyway, so `.planning/` writes still prompt in default mode.

@@ -35,8 +35,9 @@ Opus 4.7 will not delegate on its own, so both delegations are mandatory steps:
    and the phase's CONTEXT. Instruct it to write the plan to
    `.planning/PLAN-NN.md`, where `NN` is the zero-padded `current_phase` from
    STATE (for example `PLAN-01.md`).
-   Do not write the plan yourself — gsd-planner owns plan authoring and is the
-   only component scoped to write it.
+   Do not write the plan yourself — gsd-planner owns plan authoring. Nothing
+   stops this skill writing the plan, so this rule is an instruction for you to
+   keep.
 
 Act directly only for: reading the planning files to brief the subagents, and
 updating STATE after the plan is written.
@@ -61,5 +62,12 @@ updating STATE after the plan is written.
 ## Constraints
 
 - All paths relative, under `.planning/`. No absolute or home-directory paths.
-- Tools: Read and Write scoped to `.planning/**`; Agent restricted to
-  gsd-researcher and gsd-planner only. No Bash. This skill never writes source.
+- Tools: Read and Write only on `.planning/` files, Agent only for
+  gsd-researcher and gsd-planner, no Bash, and never write source. These are
+  instructions, not enforced limits. Measured 2026-12-18 on Claude Code 2.1.172
+  and 2.1.352: `allowed-tools` only pre-approves and never restricts, so a write
+  outside `.planning/`, a Bash command or another agent runs wherever the
+  session's permission mode allows it. Even the pre-approval is empty here:
+  Claude Code checks writes against `Edit(...)` rules and never matches
+  `Write(.planning/**)`, reads inside the project and Agent calls need no
+  approval anyway, so `.planning/` writes still prompt in default mode.

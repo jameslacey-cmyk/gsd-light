@@ -92,9 +92,13 @@ because the prefix rule misses them.
 
 ## Not included here (by design)
 
-- `allow` rules are not enumerated in this block: per-skill and per-agent tool
-  access is governed by each component's own `allowed-tools` (least privilege).
-  This block covers only the `deny`/`ask` guardrails that must hold globally.
+- `allow` rules are not enumerated in this block: each subagent's `tools:` line
+  decides which tools it has, and each skill's own `allowed-tools` line
+  pre-approves the calls it lists. A skill's line never restricts anything
+  (measured 2026-12-18 on Claude Code 2.1.172 and 2.1.352): a call outside it
+  runs wherever the session's permission mode allows it, so a skill's limits
+  beyond the rules in this block are instructions only. This block covers only
+  the `deny`/`ask` guardrails that must hold globally.
 - Path containment (no writes outside the project tree) is also a settings-layer
   `deny` concern per the architecture; it is not yet activated and remains
   deferred to a later hardening pass, separate from this gate-backing record.

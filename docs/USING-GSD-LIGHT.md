@@ -15,7 +15,7 @@ This is the part to get right. Run these in sequence. Do not skip ahead; each st
 1. **`/gsd-new-project`** Sets up the work. You describe what you want; it captures the vision, the requirements, and a roadmap. This is also where you set the boundaries of the work (more on that below).
 2. **`/gsd-discuss-phase`** Talks through the implementation choices for the current stage and records the decisions. You pick the options that fit; accept sensible defaults where you have no strong preference.
 3. **`/gsd-plan-phase`** Researches your existing code and writes a concrete, ordered plan, naming exactly which files will be created or changed. Read the plan; it should match what you discussed.
-4. **`/gsd-execute-phase`** Builds the work. This is the only step that writes code. Approve the prompts as they appear.
+4. **`/gsd-execute-phase`** Builds the work. This is the only step meant to write code. Approve the prompts as they appear.
 5. **`/gsd-verify-work`** Hands the work to the independent checker, which runs the tests on its own and confirms whether every requirement is met. This is your trust anchor. Read its verdict.
 6. **`/gsd-ship`** Finalises the work, but only if the check passed. It refuses to ship work that failed or was never checked.
 
@@ -81,7 +81,7 @@ You do not need this to use GSD-Light. But for involved work, a companion that h
 ## Quick troubleshooting
 
 - **It is trying to plan my whole codebase, not just my feature.** You did not set a boundary. Restate that your one feature is the only goal and it should not plan the broader project.
-- **The build cannot write to a folder.** It needs a wider permission. Allow it to write to the relevant folder (often the tests folder), or approve the prompt asking for it.
+- **The build keeps asking before it writes to a folder.** The build step comes with advance permission for the source folder (`src/`) only. Approve the prompt, or give it advance permission for that folder (often the tests folder) by adding `Edit(<folder>/**)` to the `allowed-tools` line of its skill file. A `Write(...)` entry there does nothing.
 - **The check passes on code I know is broken.** A memory plugin is likely interfering. Disable it, start a fresh session, and run the proving test above.
 - **Ship refuses to finalise.** The check has not passed. Run the check, read what it says, fix via the build step, and check again until it passes. Ship gates on a passing check by design.
 
