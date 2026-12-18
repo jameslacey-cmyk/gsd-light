@@ -35,9 +35,9 @@ Opus 4.7 will not delegate on its own, so both delegations are mandatory steps:
    and the phase's CONTEXT. Instruct it to write the plan to
    `.planning/PLAN-NN.md`, where `NN` is the zero-padded `current_phase` from
    STATE (for example `PLAN-01.md`).
-   Do not write the plan yourself — gsd-planner owns plan authoring. Nothing
-   stops this skill writing the plan, so this rule is an instruction for you to
-   keep.
+   Do not write the plan yourself — gsd-planner owns plan authoring. A hook in
+   gsd-planner's own frontmatter holds its writes to `.planning/`; nothing stops
+   this skill writing the plan, so this rule is an instruction for you to keep.
 
 Act directly only for: reading the planning files to brief the subagents, and
 updating STATE after the plan is written.

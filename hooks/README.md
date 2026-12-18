@@ -109,3 +109,77 @@ cites the hook by name and reason —
 the hook is genuinely firing. Also confirm a safe command (e.g. `npm --version`)
 runs without a destructive-operation prompt, to check there are no false
 positives in the live wiring.
+
+## agent-scope-guard.mjs
+
+A **PreToolUse** hook that bounds two subagents: gsd-planner may write only
+inside `.planning/`, and gsd-verifier may run only a bare test-runner command.
+Unlike the destructive guard, it is not registered in `settings.json` and it
+does not live in this folder. It lives in `.claude/hooks/`, beside the agents,
+and each agent wires it from its own frontmatter:
+
+```yaml
+hooks:
+  PreToolUse:
+    - matcher: "Write|Edit|MultiEdit|NotebookEdit"
+      hooks:
+        - type: command
+          command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/agent-scope-guard.mjs" planning || exit 2'
+```
+
+So copying `.claude/agents` and `.claude/hooks` into a project is the whole
+install. It needs `node` on the PATH.
+
+### Why this exists
+
+The agents used to state their scopes as patterns in `tools:`, as
+`Write(.planning/**)` and `Bash(npm test:*)`. Measured 2026-12-18 on Claude Code
+2.1.172, headless, a pattern there is reduced to the bare tool name. It neither
+scoped the tool nor pre-approved the calls it named: under acceptEdits, auto,
+and default with a session-wide allow, the planner wrote outside `.planning/`
+and the verifier wrote files through `node -e`, `echo >` and `touch`. A hook in
+the agent's own frontmatter fires for that subagent's calls, and this one
+refused every such call in all of those modes.
+
+### Design principles
+
+- **It only refuses.** A call it lets through still meets the session's normal
+  permission rules and any other hooks, so it narrows an agent and never
+  widens one.
+- **Fail closed.** Unreadable input and an unknown mode are refused. The
+  `|| exit 2` in the hook command turns a missing script, a crashing script or
+  a missing `node` into a block. Measured with the script removed: every write
+  and every command of both agents was blocked with `PreToolUse ... hook error
+  ... Cannot find module`.
+- **Tests mode is strict.** It allows only `npm test`, `npm run test`,
+  `pnpm test`, `pnpm run test`, `yarn test`, `pytest`, `python -m pytest`,
+  `go test`, `cargo test`, `dotnet test`, `mvn test` or `./gradlew test`, with
+  arguments, run from the project root and optionally ending in `2>&1`. No
+  `cd`, chaining, pipes, redirects or substitution. To use another runner, edit
+  `RUNNER` in the script and add a case to the tests.
+- **It bounds the command, not the test script.** `npm test` runs whatever
+  `package.json` says, so a test script that writes files can still write them.
+
+### Interaction with gsd-destructive-guard.mjs
+
+The destructive guard answers `allow` to every Bash command it does not judge
+destructive, including `npm test`. Measured 2026-12-18 with both loaded, in
+default mode: the verifier's test command ran without asking, and this hook
+still refused its `node -e`, `echo >`, `touch` and chained commands. Another
+hook's `allow` does not override this one's `deny`.
+
+### Testing
+
+`test-agent-scope-guard.mjs` runs the guard as a subprocess and checks its
+decision for 63 cases on Windows (a few path cases apply only there): writes
+inside and outside `.planning/`, test runners and everything that is not one,
+and malformed input. No command is executed.
+
+```
+node hooks/test-agent-scope-guard.mjs
+```
+
+Expected on Windows: `63 passed, 0 failed`. Removing each check from the guard
+reds the suite: the shell-operator check 10 cases, the `..` traversal check 8,
+the trailing-`2>&1` allowance 1, the runner's start anchor 1. The suite has
+only been run on Windows; its POSIX path cases are unmeasured.

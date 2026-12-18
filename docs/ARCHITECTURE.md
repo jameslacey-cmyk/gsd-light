@@ -203,13 +203,27 @@ Three subagents in `.claude/agents/`, each running in isolated context.
   summary. Tools: Read, Grep, Glob. No Write, no Bash.
 
 - gsd-planner: reads research and roadmap, writes a phase plan into
-  `.planning/`. Tools: Read, plus Write scoped to `.planning/`. No source
-  writes, no Bash.
+  `.planning/`. Tools: Read, Write. No Edit, no Bash. A PreToolUse hook in its
+  own frontmatter refuses any write outside `.planning/`.
 
 - gsd-verifier: checks built work against requirements, returns structured
-  pass/fail with diagnosed failures. Tools: Read, plus scoped test-execution
-  only. No Write to source. (This separation is deliberate: the thing that
-  judges the work cannot alter the work.)
+  pass/fail with diagnosed failures. Tools: Read, Bash. No Write or Edit. A
+  PreToolUse hook in its own frontmatter refuses every Bash command except a
+  bare test-runner command. (This separation is deliberate: the thing that
+  judges the work cannot alter the work directly. The hook bounds the command,
+  not what the project's test script does when it runs.)
+
+An agent's `tools:` line is enforced as a list of tool names: a tool it names
+is granted and a tool it leaves out is absent. A pattern in it, such as
+`Write(.planning/**)` or `Bash(npm test:*)`, is reduced to the bare tool name.
+It neither scopes the tool nor pre-approves the calls it names (measured
+2026-12-18 on Claude Code 2.1.172, under default, acceptEdits and auto). So the
+planner's and verifier's scopes live in their hooks. Both run
+`.claude/hooks/agent-scope-guard.mjs` (tests in
+`hooks/test-agent-scope-guard.mjs`) and need `node` on the PATH. The hook
+refuses if the script or `node` is missing, so a missing piece stops the agent
+rather than leaving it unbounded. It only refuses: a call it lets through still
+meets the session's permission rules.
 
 These tool grants must stay consistent with the Permissions and guardrails
 section; an editor changing one must update the other.
@@ -230,9 +244,13 @@ model. Precedence is `deny` over `ask` over `allow`.
   On 2.1.172 a skill that Claude invokes itself, rather than the user typing
   its slash command, gets no pre-approval at all. So a skill's tool limits are
   instructions to the model; the `deny` and `ask` rules below are what bind it.
-  `gsd-planner` is granted `Write(.planning/**)` and no broader write access;
-  `gsd-verifier` is granted no `Write` at all — it returns its result for the
-  command to persist, so the thing that judges the work cannot alter it.
+  Subagents differ: an agent's `tools:` line does restrict, to the tools it
+  names, but a pattern in it scopes nothing (see Subagents). So `gsd-planner`
+  has Write, held to `.planning/` by the hook in its frontmatter, and
+  `gsd-verifier` has no Write or Edit at all. It returns its result for the
+  command to persist, and the hook in its frontmatter holds its Bash to
+  test-runner commands, so the thing that judges the work cannot alter it
+  directly.
 
 - Subagent dispatch is declared per skill, not enforced. Subagents are invoked
   via the `Agent` tool (renamed from `Task` in Claude Code v2.1.63). Each
@@ -263,7 +281,11 @@ model. Precedence is `deny` over `ask` over `allow`.
 
 - Hooks are reserved for logic that cannot be expressed as a declarative rule.
   They block rather than warn, and are used only where a static allow/deny/ask
-  pattern is insufficient.
+  pattern is insufficient. The subagent scopes are one such case: a pattern in
+  an agent's `tools:` line does not express them (see Subagents), so
+  gsd-planner and gsd-verifier each carry a PreToolUse hook in their own
+  frontmatter, running `.claude/hooks/agent-scope-guard.mjs`. Unlike the
+  destructive-command hook, these need no registration in `settings.json`.
 
 OS-level sandboxing of the Bash tool is available as an optional additional
 hardening layer on top of these rules.
@@ -274,13 +296,25 @@ A Claude Code capability check confirmed the following, which bound what this
 security model can and cannot promise.
 
 - **CRITICAL — the guarantees depend on the parent session's permission mode.**
-  All subagent tool restrictions, including gsd-verifier's no-write property,
-  are void if the parent session runs in `bypassPermissions`
-  (`--dangerously-skip-permissions`) or `acceptEdits` mode. These modes take
-  precedence and cannot be overridden by a subagent. GSD-Light's security
-  guarantees therefore depend, as a hard prerequisite, on never running the
-  parent session in either mode (consistent with the Purpose section's
-  commitment never to use `--dangerously-skip-permissions`).
+  Treat every guarantee here as void under `bypassPermissions`
+  (`--dangerously-skip-permissions`). It was not measured, and GSD-Light's
+  security guarantees depend, as a hard prerequisite, on never running the
+  parent session in that mode (consistent with the Purpose section's
+  commitment never to use `--dangerously-skip-permissions`). `acceptEdits` and
+  `auto` do not void the subagent restrictions. Measured 2026-12-18 on Claude
+  Code 2.1.172, headless, with the agents' frontmatter as shipped: under
+  default, acceptEdits, auto, and default with Write and Bash allowed
+  session-wide, a tool left out of an agent's `tools:` line stayed absent. The
+  planner's and verifier's hooks refused every write outside `.planning/` and
+  every command but a bare test runner. Without the hooks, when the scopes were
+  `tools:` patterns, the verifier's Bash wrote files with `echo >` and `touch`
+  under acceptEdits. What the mode changes is which allowed calls run without
+  asking. The planner's write inside `.planning/` asked under default and ran
+  under the others. A test command asked under default and acceptEdits and ran
+  under auto. With the optional `hooks/gsd-destructive-guard.mjs` installed, a
+  test command ran without asking under default too, and the agent hook still
+  refused the rest. The interactive app, which prompts where a headless run
+  refuses, was not measured.
 
 - **CRITICAL — the guarantees depend on genuine subagent context isolation.**
   GSD-Light's subagents (especially gsd-verifier) are trusted precisely because
@@ -322,17 +356,25 @@ security model can and cannot promise.
   Membership in the "context plugin" category is not sufficient to clear or to
   condemn a plugin; only the test result is.
 
-- **Subagent tool restriction is restrictive, not additive.** A subagent
-  declared with a `tools` allowlist may use only the tools on that list. Adding
-  a tool is impossible; omitting one denies it. So omitting `Write` from an
-  agent's allowlist is sufficient to deny writing under the normal permission
-  model — which is exactly how gsd-verifier is kept unable to alter the work.
+- **An agent's `tools:` line restricts by tool name, and only by tool name.** A
+  subagent declared with a `tools` allowlist may use only the tools on that
+  list; omitting one makes it absent. Measured 2026-12-18 on Claude Code
+  2.1.172: an agent without Write or Bash had neither under default,
+  acceptEdits or auto, nor in a session that allowed both. But a pattern in the
+  list is reduced to its tool name, so it scopes nothing. And omitting `Write`
+  does not by itself stop an agent writing if it has Bash. Measured the same
+  day, with the verifier's old `Bash(npm test:*)`-style patterns, its Bash ran
+  `node -e` writes, `echo >` and `touch` wherever the session allowed them. That
+  is why gsd-verifier's Bash is bounded by a hook in its frontmatter, not by its
+  tools line.
 
-- **Subagents inherit the parent's working directory and cannot be scoped to a
-  narrower directory per-agent.** Per-agent path containment (for example,
-  preventing any write outside the project tree) cannot be expressed in the
-  agent definition itself. It must be enforced at the `settings.json` deny-rule
-  layer during the hooks/permissions phase, not per-agent.
+- **Per-agent path containment needs a hook.** Subagents inherit the parent's
+  working directory. A path pattern in `tools:` cannot narrow that (see above),
+  but a PreToolUse hook in the agent's own frontmatter can: it fires for that
+  subagent's own calls (measured 2026-12-18), and gsd-planner's refuses any
+  write outside `.planning/`. Containing the main session's own writes to the
+  project tree is a separate concern. That remains a `settings.json` deny-rule
+  matter, deferred to a later hardening pass (see `docs/PROPOSED-SETTINGS.md`).
 
 Future hardening option (not a current change): subagents also support a
 `disallowed-tools` denylist. gsd-verifier could be given an explicit

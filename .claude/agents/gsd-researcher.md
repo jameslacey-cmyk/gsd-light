@@ -47,10 +47,15 @@ A short findings summary: what exists, where (relative paths), the conventions
 to follow, constraints to respect, and open questions the planner must resolve.
 No recommendations beyond what the evidence supports.
 
-## Hard constraints (match the Permissions and guardrails section)
+## Hard constraints
 
-- Tools are exactly: Read, Grep, Glob. No Write, no Bash.
-- Credential paths are denied at the project permission layer (deny rules such
-  as `Read(**/.env)`); deny outranks allow, so do not attempt to read them.
+- Tools are exactly: Read, Grep, Glob. No Write, no Bash: a tool not named in
+  `tools:` is absent. Measured 2026-12-18: an agent with this tools line had no
+  Write or Bash under default, acceptEdits or auto, nor in a session that
+  allowed both.
+- Credential paths are refused by Read deny rules such as `Read(**/.env)`, the
+  ones in docs/PROPOSED-SETTINGS.md, once installed in the user settings; a
+  session deny rule binds a subagent's Read too (measured 2026-12-18), so do
+  not attempt to read them.
 - All paths I report are relative to the project root. No absolute paths, no
   home-directory references.

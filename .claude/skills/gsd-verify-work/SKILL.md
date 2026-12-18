@@ -4,9 +4,10 @@ description: >-
   Check the built work for the current phase against its requirements, then
   write the verification report and update STATE. It delegates the actual
   judging to the gsd-verifier subagent (which reads the source and runs the
-  tests in isolated context; it has no Write or Edit tool), then persists the
-  result. On a failed verification it sets phase_status to needs_rework so the
-  loop returns to execution.
+  tests in isolated context; it has no Write or Edit tool, and a hook confines
+  its Bash to a bare test-runner command), then persists the result. On a
+  failed verification it sets phase_status to needs_rework so the loop returns to
+  execution.
 allowed-tools: Read(.planning/**), Write(.planning/**), Agent(gsd-verifier)
 ---
 
@@ -34,10 +35,9 @@ record the outcome. Nothing else. Do not modify source here.
 - Do **not** inspect source or run tests yourself, and do **not** fix any
   failure here. The separation is deliberate: the component that judges the work
   must not alter it, and neither must this skill. For gsd-verifier that is
-  only partly enforced: it has no Write or Edit tool, but the test-runner
-  `Bash(...)` patterns in its `tools:` line do not limit which commands it runs,
-  so a Bash command that changes files runs wherever the session's permission
-  mode allows it. For this skill it is an instruction only.
+  partly enforced: it has no Write or Edit tool, and a hook in its frontmatter
+  refuses every Bash command but a bare test-runner command, though a test
+  script that writes files still can. For this skill it is an instruction only.
   Fixes happen in gsd-execute-phase.
 
 Act directly only for: reading the planning files, writing the verification
